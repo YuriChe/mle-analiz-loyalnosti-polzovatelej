@@ -9,7 +9,6 @@ from __future__ import annotations
 import logging
 import os
 from pathlib import Path
-from typing import ClassVar
 
 import pandas as pd
 from dotenv import load_dotenv
@@ -66,11 +65,10 @@ class DataProcessor:
 
     def __init__(self, data_dir: str | Path = 'data'):
         # data_dir: Каталог с CSV-файлами, по умолчанию ``data``.
-        
+
         self.data_dir = Path(data_dir)
         self.data: pd.DataFrame | None = None
         self.rates: pd.DataFrame | None = None
-        self.profile: pd.DataFrame | None = None
 
     def _get_engine(self) -> Engine:
         """Создать подключение к базе из переменных окружения.
@@ -193,7 +191,7 @@ class DataProcessor:
     def preprocess_data(self) -> pd.DataFrame:
         """Выполнить полную предобработку данных.
            Важен порядок вызова методов
-        
+
         Returns:
             Готовая к анализу таблица заказов.
         """
@@ -209,54 +207,3 @@ class DataProcessor:
             self.data['user_id'].nunique(),
         )
         return self.data
-
-    def create_profile(self) -> pd.DataFrame:
-        """Построить профиль пользователя.
-
-        Returns:
-            Профиль: по строке на пользователя, 9 признаков.
-        """
-        
-        df = self.data.sort_values('order_ts').reset_index(drop=True)
-        profile = df.groupby('user_id').agg(
-            first_order_dt=('order_dt', 'min'),
-            last_order_dt=('order_dt', 'max'),
-            first_device_type=('device_type_canonical', 'first'),
-            first_region=('region_name', 'first'),
-            first_event_type=('event_type_main', 'first'),
-        )
-        profile['total_orders'] = df.groupby('user_id')['order_id'].count()
-        profile['avg_revenue_rub'] = (
-            df.groupby('user_id')['revenue_rub'].mean().round(2)
-        )
-        profile['avg_days_between_orders'] = (
-            df.groupby('user_id')['days_since_prev'].mean()
-        )
-        # is_two = 1, если пользователь совершил 2 и более заказа
-        profile['is_two'] = (profile['total_orders'] >= 2).astype('int64')
-        self.profile = profile
-        logger.info(
-            'Профиль построен: %s пользователей, доля вернувшихся: %.2f%%',
-            len(profile),
-            profile['is_two'].mean() * 100,
-        )
-        return self.profile
-
-    def filter_profile_outliers(self) -> pd.DataFrame:
-        """Отфильтровать аномально активные аккаунты.
-
-        Порог — 99-й перцентиль числа заказов: искажает средние.
-
-        Returns:
-            Профиль без аномально активных пользователей.
-        """
-        p99 = self.profile['total_orders'].quantile(0.99)
-        before = len(self.profile)
-        self.profile = self.profile[self.profile['total_orders'] <= p99]
-        logger.info(
-            'p99 числа заказов: %s, убрано пользователей: %s, осталось: %s',
-            p99,
-            before - len(self.profile),
-            len(self.profile),
-        )
-        return self.profile
