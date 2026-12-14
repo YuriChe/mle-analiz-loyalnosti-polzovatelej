@@ -10,6 +10,7 @@ from __future__ import annotations
 import logging
 
 import pandas as pd
+import phik  # noqa: F401 — включает .phik_matrix у DataFrame
 
 logger = logging.getLogger(__name__)
 
@@ -31,6 +32,17 @@ class ProfileAnalyzer:
         """
         self.data = data
         self.profile: pd.DataFrame | None = None
+
+    # Признаки профиля для корреляционного анализа phi_k.
+    PHIK_COLS = [
+        'first_device_type',
+        'first_region',
+        'first_event_type',
+        'first_order_dow',
+        'avg_revenue_rub',
+        'avg_days_between_orders',
+        'total_orders',
+    ]
 
     def create_profile(self) -> pd.DataFrame:
         """Построить профиль пользователя.
@@ -243,3 +255,80 @@ class ProfileAnalyzer:
             dow['returned'] - self.profile['is_two'].mean()
         )
         return dow
+
+    @staticmethod
+    def _orders_segment(orders: int) -> str:
+        """Отнести пользователя к сегменту по числу заказов.
+
+        Args:
+            orders: Общее число заказов пользователя.
+
+        Returns:
+            Сегмент: ``1``, ``2``, ``3-4`` или ``5+``.
+        """
+        if orders == 1:
+            return '1'
+        if orders == 2:
+            return '2'
+        if orders <= 4:
+            return '3-4'
+        return '5+'
+
+    def _phik_data(self) -> pd.DataFrame:
+        """Подготовить данные для корреляционного анализа.
+
+        Отбирает признаки ``PHIK_COLS`` и заполняет пропуски
+        ``avg_days_between_orders`` значением -1: у одноразовых
+        пользователей интервала нет. Значение -1 само отмечает
+        сегмент «1 заказ», часть связи с ним получится
+        механической — ограничение оговаривается в выводах.
+
+        Returns:
+            Таблица признаков для расчёта phi_k.
+        """
+        if 'first_order_dow' not in self.profile.columns:
+            self.dow_retention()
+        data = self.profile[self.PHIK_COLS].copy()
+        data['avg_days_between_orders'] = (
+            data['avg_days_between_orders'].fillna(-1)
+        )
+        return data
+
+    def correlation_matrix(self) -> pd.DataFrame:
+        """Рассчитать phi_k-корреляции признаков профиля (задача 4.4.1).
+
+        Returns:
+            Матрица phi_k признаков и total_orders.
+        """
+        data = self._phik_data()
+        return data.phik_matrix(
+            interval_cols=[
+                'avg_revenue_rub',
+                'avg_days_between_orders',
+                'total_orders',
+            ],
+        )
+
+    def correlation_matrix_segments(self) -> pd.DataFrame:
+        """Рассчитать phi_k по сегментам числа заказов (задача 4.4.1).
+
+        Одноразовые пользователи (38,7%) прижимают корреляции
+        с непрерывным ``total_orders`` к нулю, поэтому основной
+        анализ ведётся по сегментам 1 / 2 / 3-4 / 5+.
+
+        Returns:
+            Матрица phi_k признаков и сегментов числа заказов.
+        """
+        data = self._phik_data()
+        data['orders_segment'] = (
+            self.profile['total_orders'].apply(self._orders_segment)
+        )
+        seg_cols = [
+            col for col in self.PHIK_COLS if col != 'total_orders'
+        ] + ['orders_segment']
+        return data[seg_cols].phik_matrix(
+            interval_cols=[
+                'avg_revenue_rub',
+                'avg_days_between_orders',
+            ],
+        )
