@@ -27,9 +27,7 @@ class DataProcessor:
         rates: Курсы тенге за 2024 год.
     """
 
-    # Цепочка purchases -> events -> city -> regions с оконной функцией LAG():
-    # интервал считается в календарных днях между заказами пользователя.
-    QUERY: ClassVar[str] = """
+    QUERY = """
         SELECT
             user_id,
             device_type_canonical,
@@ -57,7 +55,7 @@ class DataProcessor:
     """
 
     # Одинаковые заказы с разными order_id: order_id в набор не входит.
-    DUP_COLS: ClassVar[list[str]] = [
+    DUP_COLS = [
         'user_id',
         'order_ts',
         'device_type_canonical',
@@ -66,12 +64,9 @@ class DataProcessor:
         'revenue',
     ]
 
-    def __init__(self, data_dir: str | Path = 'data') -> None:
-        """Инициализировать обработчик.
-
-        Args:
-            data_dir: Каталог с CSV-файлами, по умолчанию ``data``.
-        """
+    def __init__(self, data_dir: str | Path = 'data'):
+        # data_dir: Каталог с CSV-файлами, по умолчанию ``data``.
+        
         self.data_dir = Path(data_dir)
         self.data: pd.DataFrame | None = None
         self.rates: pd.DataFrame | None = None
@@ -79,11 +74,6 @@ class DataProcessor:
     def _get_engine(self) -> Engine:
         """Создать подключение к базе из переменных окружения.
 
-        Returns:
-            Движок SQLAlchemy с обязательным SSL.
-
-        Raises:
-            KeyError: Если в окружении нет обязательных переменных.
         """
         load_dotenv()
         url = URL.create(
@@ -97,12 +87,11 @@ class DataProcessor:
         return create_engine(url, connect_args={'sslmode': 'require'})
 
     def load_data(self) -> pd.DataFrame:
-        """Выгрузить заказы SQL-запросом.
+        """Выгрузить SQL-запросом.
 
         Returns:
             Таблица заказов с интервалом до предыдущего заказа.
         """
-        logger.info('Выгружаю данные из базы ...')
         self.data = pd.read_sql(self.QUERY, self._get_engine())
         logger.info(
             'Загружено %s заказов, %s пользователей',
@@ -141,9 +130,6 @@ class DataProcessor:
     def cast_types(self) -> pd.DataFrame:
         """Привести даты и интервал между заказами к нужным типам.
 
-        ``days_since_prev`` переводится в ``Int64``, чтобы сохранить
-        пропуски у первых заказов пользователей.
-
         Returns:
             Таблица с исправленными типами.
         """
@@ -178,10 +164,10 @@ class DataProcessor:
         return self.data
 
     def remove_refunds(self) -> pd.DataFrame:
-        """Исключить возвраты по отменённым мероприятиям.
+        """Исключить заказы с отрицательной выручкой.
 
         Returns:
-            Таблица только с неотрицательной выручкой.
+            Таблица только с >= 0 выручкой.
         """
         before = len(self.data)
         self.data = self.data[self.data['revenue_rub'] >= 0]
@@ -189,7 +175,7 @@ class DataProcessor:
         return self.data
 
     def filter_revenue_outliers(self) -> pd.DataFrame:
-        """Отфильтровать верхние выбросы выручки по 99-му перцентилю.
+        """Отфильтровать по 99-му перцентилю.
 
         Returns:
             Таблица без заказов дороже p99.
@@ -199,17 +185,14 @@ class DataProcessor:
         self.data = self.data[self.data['revenue_rub'] <= p99]
         logger.info(
             'p99 выручки: %.2f руб., отфильтровано: %s строк',
-            p99,
-            before - len(self.data),
+            p99, before - len(self.data),
         )
         return self.data
 
     def preprocess_data(self) -> pd.DataFrame:
         """Выполнить полную предобработку данных.
-
-        Порядок шагов важен: дубликаты удаляются до расчёта курса,
-        возвраты — после конвертации, выбросы — в последнюю очередь.
-
+           Важен порядок вызова методов
+        
         Returns:
             Готовая к анализу таблица заказов.
         """
