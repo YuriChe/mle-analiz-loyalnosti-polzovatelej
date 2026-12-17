@@ -78,9 +78,7 @@ class ProfileAnalyzer:
         return self.profile
 
     def filter_profile_outliers(self) -> pd.DataFrame:
-        """Отфильтровать аномально активные аккаунты.
-
-        Порог — 99-й перцентиль числа заказов: искажает средние.
+        """Отфильтровать аномально активные аккаунты, 99-й перцентиль.
 
         Returns:
             Профиль без аномально активных пользователей.
@@ -100,25 +98,6 @@ class ProfileAnalyzer:
         )
         return self.profile
 
-    def segment_users(self, by: str, top: int | None = None) -> pd.DataFrame:
-        """Распределить пользователей по сегментам (задача 4.1.1).
-
-        Args:
-            by: Признак сегментации профиля, например
-                ``first_event_type``.
-            top: Оставить столько крупнейших сегментов
-                (для «длинного хвоста» регионов).
-
-        Returns:
-            Таблица: число пользователей сегмента и их доля.
-        """
-        seg = self.profile.groupby(by).agg(users=('is_two', 'count'))
-        seg['share'] = seg['users'] / seg['users'].sum()
-        seg = seg.sort_values('users', ascending=False)
-        if top is not None:
-            seg = seg.head(top)
-        return seg
-
     def retention_by_segment(
         self, by: str, top: int | None = None,
     ) -> pd.DataFrame:
@@ -126,7 +105,7 @@ class ProfileAnalyzer:
 
         Args:
             by: Признак сегментации профиля.
-            top: Оставить столько крупнейших сегментов.
+            top: что оставлять в результате.
 
         Returns:
             Таблица: пользователи, доля вернувшихся и её
